@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>To‑Do V4</title>
+<style>
+:root{--bg:#eef2f7;--card:#fff;--text:#222;--muted:#666}
+body.dark{--bg:#111827;--card:#1f2937;--text:#f3f4f6;--muted:#9ca3af}
+*{box-sizing:border-box;font-family:Segoe UI,sans-serif}
+body{margin:0;background:var(--bg);color:var(--text);padding:20px;transition:.3s}
+.app{max-width:1000px;margin:auto;background:var(--card);padding:20px;border-radius:20px;box-shadow:0 10px 30px rgba(0,0,0,.12)}
+.row{display:flex;gap:10px;flex-wrap:wrap}
+input,select,button{padding:10px;border-radius:10px;border:1px solid #ccc}
+button{cursor:pointer}
+.task{display:flex;justify-content:space-between;align-items:center;padding:12px;margin:10px 0;border-radius:12px;background:rgba(120,120,255,.08);animation:fade .25s}
+.done{text-decoration:line-through;opacity:.65}
+.overdue{border-left:5px solid #ef4444}
+.tag{padding:2px 8px;border-radius:999px;color:#fff;font-size:12px}
+.personal{background:#3b82f6}.work{background:#f59e0b}.study{background:#10b981}.important{background:#ec4899}
+.progress{height:12px;background:#ddd;border-radius:999px;overflow:hidden}
+.fill{height:100%;background:#22c55e;width:0;transition:.3s}
+.handle{cursor:grab;padding:0 8px;font-weight:bold}
+.empty{text-align:center;color:var(--muted);padding:20px}
+@keyframes fade{from{opacity:0;transform:translateY(8px)}to{opacity:1}}
+</style>
+</head>
+<body>
+<div class="app">
+<h1>📝 To‑Do V4</h1>
+
+<div class="row">
+<button id="themeBtn">Toggle Theme</button>
+<button onclick="exportTasks()">Export</button>
+<input type="file" id="importFile">
+</div><br>
+
+<div class="row">
+<input id="taskText" placeholder="Task title" style="flex:2">
+<input type="date" id="taskDate">
+<select id="taskTag">
+<option>Personal</option><option>Work</option><option>Study</option><option>Important</option>
+</select>
+<button onclick="addTask()">Add Task</button>
+</div><br>
+
+<input id="search" placeholder="🔍 Search tasks..." style="width:100%"><br><br>
+
+<div class="row">
+<select id="filterTag">
+<option value="">All Tags</option>
+<option>Personal</option><option>Work</option><option>Study</option><option>Important</option>
+</select>
+<button onclick="clearCompleted()">Clear Completed</button>
+</div><br>
+
+<div id="stats">0 tasks remaining</div>
+<div class="progress"><div id="fill" class="fill"></div></div><br>
+
+<div id="empty" class="empty">No tasks yet, add one! ✨</div>
+<div id="list"></div>
+</div>
+
+<script>
+let tasks=JSON.parse(localStorage.getItem("tasks")||"[]");
+let draggedIndex=null;
+
+function save(){localStorage.setItem("tasks",JSON.stringify(tasks));}
+
+function addTask(){
+ const text=taskText.value.trim();
+ if(!text)return;
+ tasks.push({text,tag:taskTag.value,due:taskDate.value,done:false});
+ taskText.value="";taskDate.value="";
+ save();render();
+}
+
+function editTask(i){
+ const t=prompt("Edit task",tasks[i].text);
+ if(t!==null&&t.trim()) tasks[i].text=t.trim();
+ save();render();
+}
+
+function deleteTask(i){
+ tasks.splice(i,1); save(); render();
+}
+
+function clearCompleted(){
+ tasks=tasks.filter(t=>!t.done);
+ save(); render();
+}
+
+function updateStats(){
+ const done=tasks.filter(t=>t.done).length;
+ const remaining=tasks.length-done;
+ const pct=tasks.length?Math.round(done/tasks.length*100):0;
+ stats.textContent=`${remaining} tasks remaining • ${done}/${tasks.length} completed`;
+ fill.style.width=pct+"%";
+}
+
+function render(){
+ list.innerHTML="";
+ const q=search.value.toLowerCase();
+ const tagFilter=filterTag.value;
+
+ const filtered=tasks.filter(t=>
+ t.text.toLowerCase().includes(q) &&
+ (!tagFilter || t.tag===tagFilter));
+
+ empty.style.display=tasks.length?"none":"block";
+
+ filtered.forEach(task=>{
+  const realIndex=tasks.indexOf(task);
+  const overdue=task.due && !task.done && new Date(task.due)<new Date(new Date().toDateString());
+
+  const div=document.createElement("div");
+  div.className="task"+(overdue?" overdue":"");
+  div.draggable=(q==="" && tagFilter==="");
+  div.dataset.index=realIndex;
+
+  const cls=task.tag.toLowerCase();
+
+  div.innerHTML=`
+  <div>
+   <span class="handle">☰</span>
+   <input type="checkbox" ${task.done?"checked":""}>
+   <span class="${task.done?"done":""}">${task.text}</span><br>
+   <small>${task.due||"No due date"}</small>
+   <span class="tag ${cls}">${task.tag}</span>
+  </div>
+  <div>
+   <button class="edit">Edit</button>
+   <button class="del">Delete</button>
+  </div>`;
+
+  div.querySelector("input").onchange=()=>{tasks[realIndex].done=!tasks[realIndex].done;save();render();};
+  div.querySelector(".edit").onclick=()=>editTask(realIndex);
+  div.querySelector(".del").onclick=()=>deleteTask(realIndex);
+
+  div.addEventListener("dragstart",()=>draggedIndex=realIndex);
+  div.addEventListener("dragover",e=>e.preventDefault());
+  div.addEventListener("drop",()=>{
+    const target=realIndex;
+    const moved=tasks.splice(draggedIndex,1)[0];
+    tasks.splice(target,0,moved);
+    save();render();
+  });
+
+  list.appendChild(div);
+ });
+
+ updateStats();
+}
+
+function exportTasks(){
+ const blob=new Blob([JSON.stringify(tasks,null,2)],{type:"application/json"});
+ const a=document.createElement("a");
+ a.href=URL.createObjectURL(blob);
+ a.download="tasks.json";
+ a.click();
+}
+
+importFile.onchange=e=>{
+ const file=e.target.files[0];
+ if(!file)return;
+ const r=new FileReader();
+ r.onload=()=>{
+   try{tasks=JSON.parse(r.result);save();render();}
+   catch{alert("Invalid JSON file");}
+ };
+ r.readAsText(file);
+};
+
+themeBtn.onclick=()=>{
+ document.body.classList.toggle("dark");
+ localStorage.setItem("theme",document.body.classList.contains("dark")?"dark":"light");
+};
+
+if(localStorage.getItem("theme")==="dark") document.body.classList.add("dark");
+
+search.oninput=render;
+filterTag.onchange=render;
+taskText.addEventListener("keypress",e=>{if(e.key==="Enter")addTask();});
+
+render();
+</script>
+</body>
+</html>
